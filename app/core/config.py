@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Final
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError
+
+CONFIG_ENV_VAR: Final[str] = "MEMADMIN_CONFIG_PATH"
+PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG_PATH: Final[Path] = PROJECT_ROOT / "config.yaml"
+
+
+class ConfigError(RuntimeError):
+    """Raised when the application configuration cannot be loaded."""
+
+
+class AppSettings(BaseModel):
+    name: str = Field(default="MemAdmin")
+    environment: str = Field(default="development")
+
+
+class LoggingSettings(BaseModel):
+    level: str = Field(default="INFO")
+    structured: bool = Field(default=True)
+    use_utc: bool = Field(default=False)
+    timezone: str | None = Field(default=None)
+    fmt: str = Field(default="%(asctime)s %(levelname)s %(name)s %(message)s")
+    datefmt: str = Field(default="%Y-%m-%dT%H:%M:%S%z")
+
+    def level_value(self) -> int:
+        import logging
+
+        level_name = self.level.upper()
+        numeric_level = getattr(logging, level_name, None)
+        if isinstance(numeric_level, int):
+            return numeric_level
+        raise ConfigError(f"Unsupported log level: {self.level}")
+
+
+class Settings(BaseModel):
+    app: AppSettings = Field(default_factory=AppSettings)
+    logging: LoggingSettings = Field(default_factory=LoggingSettings)
+
+    @classmethod
+    def load(cls, path: Path | str | None = None) -> Settings:
+        config_path = resolve_config_path(path)
+        raw_config = read_config(config_path)
+        try:
+            return cls.model_validate(raw_config)
+        except ValidationError as exc:  # pragma: no cover - one-shot parsing error surfacing
+            raise ConfigError(f"Unable to parse configuration file at {config_path}") from exc
+
+
+def resolve_config_path(path: Path | str | None) -> Path:
+    candidate = _make_path(path)
+    if candidate is not None:
+        if candidate.is_file():
+            return candidate
+        raise ConfigError(f"Configuration file not found: {candidate}")
+
+    env_value = os.getenv(CONFIG_ENV_VAR)
+    env_path = _make_path(env_value)
+    if env_path is not None:
+        if env_path.is_file():
+            return env_path
+        raise ConfigError(f"Configuration file not found: {env_path}")
+
+    if DEFAULT_CONFIG_PATH.is_file():
+        return DEFAULT_CONFIG_PATH
+
+    raise ConfigError(
+        "Configuration file not found. "
+        "Set MEMADMIN_CONFIG_PATH or create config.yaml in the project root."
+    )
+
+
+def read_config(path: Path) -> dict[str, Any]:
+    with path.open("r", encoding="utf-8") as file:
+        loaded = yaml.safe_load(file)
+
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise ConfigError("Configuration file must contain a key-value mapping")
+
+    return loaded
+
+
+def get_settings(path: Path | str | None = None) -> Settings:
+    if path is not None:
+        return Settings.load(path)
+    return _get_cached_settings()
+
+
+@lru_cache(maxsize=1)
+def _get_cached_settings() -> Settings:
+    return Settings.load()
+
+
+def _make_path(value: Path | str | None) -> Path | None:
+    if value is None:
+        return None
+    if isinstance(value, Path):
+        return value.expanduser().resolve()
+    stripped = value.strip()
+    if not stripped:
+        return None
+    return Path(stripped).expanduser().resolve()
+
+
+def reset_settings_cache() -> None:
+    _get_cached_settings.cache_clear()

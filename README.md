@@ -3,6 +3,37 @@
 ## Используемый стек:
 python 3.13, uv, aiogram, pyproject.toml, postgreSQL, grafana, loki, prometheus, ruff lint + ruff format, SQLAlchemy, yaml-config.
 
+## Быстрый старт
+1. Установите Python 3.13 при помощи `uv python install 3.13` (нужно один раз).
+2. Создайте виртуальное окружение: `uv venv --python 3.13 --clear`.
+3. Установите зависимости и dev-инструменты: `uv sync --dev`.
+4. Скопируйте пример конфигурации: `cp config.yaml.example config.yaml` и при необходимости отредактируйте.
+5. Проверьте качество кода: `make pre-commit`.
+6. Запустите тесты: `make test` или приложение: `make run`.
+
+### Пример логирования
+
+```python
+import logging
+
+from app.core.config import get_settings
+from app.core.logging import configure_logging
+
+settings = get_settings("config.yaml")
+configure_logging(settings.logging)
+
+logger = logging.getLogger("memadmin.demo")
+logger.info("structured log sample", extra={"channel_id": 42, "status": "pending"})
+```
+
+Вывод в консоль:
+
+```json
+{"asctime": "2025-01-19T12:34:56+0300", "levelname": "INFO", "name": "memadmin.demo", "message": "structured log sample", "channel_id": 42, "status": "pending"}
+```
+
+> По умолчанию форматтер использует локальную таймзону. Чтобы переключиться на UTC или указать конкретный регион, измените поля `logging.use_utc` и `logging.timezone` в `config.yaml`.
+
 ## Goal
 - Построить асинхронного бота на Python с `aiogram`, который постит мемы в заданные каналы, и даёт в подписи уникальную для канала ссылку на себя для отправки мемов админу в предложку.
 - Обеспечить регистрацию и администрирование каналов в боте, маршрутизацию пользовательского контента по аргументам `/start`, модерацию медиаконтента и безопасную автоматическую публикацию.
