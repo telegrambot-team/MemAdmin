@@ -37,6 +37,9 @@ def test_load_settings_from_explicit_path(tmp_path: Path) -> None:
                     "fmt": "%(levelname)s %(name)s %(message)s",
                     "datefmt": "%H:%M:%S",
                 },
+                "database": {
+                    "url": "postgresql+asyncpg://user:pass@localhost:5432/memadmin-test",
+                },
             }
         ),
         encoding="utf-8",
@@ -48,11 +51,22 @@ def test_load_settings_from_explicit_path(tmp_path: Path) -> None:
     assert settings.app.environment == "testing"
     assert settings.logging.level == "DEBUG"
     assert settings.logging.structured is True
+    assert settings.database.url.endswith("/memadmin-test")
+    assert settings.database.async_url().startswith("postgresql+asyncpg://")
 
 
 def test_get_settings_uses_env_variable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config_path = tmp_path / "config.yaml"
-    config_path.write_text(yaml.safe_dump({"app": {}, "logging": {}}), encoding="utf-8")
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "app": {},
+                "logging": {},
+                "database": {"url": "postgresql+asyncpg://user:pass@localhost:5432/memadmin"},
+            }
+        ),
+        encoding="utf-8",
+    )
     monkeypatch.setenv(CONFIG_ENV_VAR, str(config_path))
 
     settings = get_settings()
@@ -98,3 +112,14 @@ def test_configure_logging_respects_named_timezone(capsys: pytest.CaptureFixture
     payload = json.loads(captured)
 
     assert payload["asctime"].endswith("+0300")
+
+
+def test_database_settings_require_url(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        yaml.safe_dump({"app": {}, "logging": {}, "database": {"url": "  "}}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError):
+        _ = Settings.load(config_path)

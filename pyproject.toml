@@ -8,6 +8,8 @@ dependencies = [
     "pydantic>=2.9.2",
     "pyyaml>=6.0.2",
     "python-json-logger>=2.0.7",
+    "sqlalchemy[asyncio]>=2.0.34",
+    "asyncpg>=0.29.0",
 ]
 
 [dependency-groups]
@@ -17,8 +19,11 @@ dev = [
     "mypy>=1.11.2",
     "pre-commit>=3.8.0",
     "pytest>=8.3.3",
+    "pytest-asyncio>=0.24.0",
     "ruff>=0.7.1",
     "types-pyyaml>=6.0.12.20240917",
+    "alembic>=1.14.0",
+    "testcontainers[postgres]>=4.9.0",
 ]
 
 [tool.black]
@@ -53,3 +58,11 @@ warn_return_any = true
 warn_unused_ignores = true
 disallow_any_generics = true
 disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+filterwarnings = [
+    "ignore:The @wait_container_is_ready decorator is deprecated:DeprecationWarning:testcontainers",
+]

@@ -8,8 +8,10 @@ python 3.13, uv, aiogram, pyproject.toml, postgreSQL, grafana, loki, prometheus,
 2. Создайте виртуальное окружение: `uv venv --python 3.13 --clear`.
 3. Установите зависимости и dev-инструменты: `uv sync --dev`.
 4. Скопируйте пример конфигурации: `cp config.yaml.example config.yaml` и при необходимости отредактируйте.
-5. Проверьте качество кода: `make pre-commit`.
-6. Запустите тесты: `make test` или приложение: `make run`.
+5. Заполните секцию `database.url` в `config.yaml`, указав строку подключения к PostgreSQL (например `postgresql+asyncpg://user:pass@localhost:5432/memadmin`).
+6. Примените миграции: `alembic upgrade head`.
+7. Проверьте качество кода: `make pre-commit`.
+8. Запустите тесты: `make test` или приложение: `make run`.
 
 ### Пример логирования
 

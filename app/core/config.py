@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 CONFIG_ENV_VAR: Final[str] = "MEMADMIN_CONFIG_PATH"
 PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
@@ -40,9 +40,31 @@ class LoggingSettings(BaseModel):
         raise ConfigError(f"Unsupported log level: {self.level}")
 
 
+class DatabaseSettings(BaseModel):
+    url: str
+
+    @field_validator("url")
+    @classmethod
+    def _validate_url(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("database url must not be empty")
+        return stripped
+
+    def async_url(self) -> str:
+        if self.url.startswith("postgresql+"):
+            return self.url
+        if self.url.startswith("postgresql://") or self.url.startswith("postgres://"):
+            return self.url.replace("postgresql://", "postgresql+asyncpg://", 1).replace(
+                "postgres://", "postgresql+asyncpg://", 1
+            )
+        return self.url
+
+
 class Settings(BaseModel):
     app: AppSettings = Field(default_factory=AppSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
+    database: DatabaseSettings
 
     @classmethod
     def load(cls, path: Path | str | None = None) -> Settings:
