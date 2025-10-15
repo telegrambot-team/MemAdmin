@@ -40,6 +40,11 @@ def test_load_settings_from_explicit_path(tmp_path: Path) -> None:
                 "database": {
                     "url": "postgresql+asyncpg://user:pass@localhost:5432/memadmin-test",
                 },
+                "bot": {
+                    "token": "TEST_TOKEN",
+                    "superusers": ["12345", "67890"],
+                    "max_media_bytes": 1024,
+                },
             }
         ),
         encoding="utf-8",
@@ -53,6 +58,8 @@ def test_load_settings_from_explicit_path(tmp_path: Path) -> None:
     assert settings.logging.structured is True
     assert settings.database.url.endswith("/memadmin-test")
     assert settings.database.async_url().startswith("postgresql+asyncpg://")
+    assert settings.bot.superusers == [12345, 67890]
+    assert settings.bot.max_media_bytes == 1024
 
 
 def test_get_settings_uses_env_variable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -63,6 +70,7 @@ def test_get_settings_uses_env_variable(tmp_path: Path, monkeypatch: pytest.Monk
                 "app": {},
                 "logging": {},
                 "database": {"url": "postgresql+asyncpg://user:pass@localhost:5432/memadmin"},
+                "bot": {"token": "TEST_TOKEN"},
             }
         ),
         encoding="utf-8",
@@ -72,6 +80,7 @@ def test_get_settings_uses_env_variable(tmp_path: Path, monkeypatch: pytest.Monk
     settings = get_settings()
 
     assert settings.app.name == "MemAdmin"
+    assert settings.bot.token == "TEST_TOKEN"
 
 
 def test_level_value_rejects_invalid_levels() -> None:
@@ -117,7 +126,14 @@ def test_configure_logging_respects_named_timezone(capsys: pytest.CaptureFixture
 def test_database_settings_require_url(tmp_path: Path) -> None:
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
-        yaml.safe_dump({"app": {}, "logging": {}, "database": {"url": "  "}}),
+        yaml.safe_dump(
+            {
+                "app": {},
+                "logging": {},
+                "database": {"url": "  "},
+                "bot": {"token": "TEST_TOKEN"},
+            }
+        ),
         encoding="utf-8",
     )
 

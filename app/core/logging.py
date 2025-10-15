@@ -3,20 +3,35 @@ from __future__ import annotations
 import logging
 import sys
 from datetime import UTC, datetime, tzinfo
-from typing import TYPE_CHECKING, Any, Final
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Final, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-if TYPE_CHECKING:  # pragma: no cover - satisfies type checkers
-    from pythonjsonlogger.jsonlogger import JsonFormatter as _JsonFormatterBase  # type: ignore[attr-defined]
-else:  # pragma: no cover
-    try:
-        from pythonjsonlogger.json import JsonFormatter as _JsonFormatterBase
-    except ImportError:
-        from pythonjsonlogger.jsonlogger import JsonFormatter as _JsonFormatterBase
-
-JsonFormatter = _JsonFormatterBase
-
 from app.core.config import ConfigError, LoggingSettings
+
+# TODO: drop legacy support for JsonFormatter
+# TODO: simplify logging submodule
+
+if TYPE_CHECKING:  # pragma: no cover - typing aid
+    JsonFormatterBase = logging.Formatter
+else:  # pragma: no cover - runtime resolution
+    _json_module: ModuleType | None
+    try:
+        from pythonjsonlogger import json as _json_module
+    except ImportError:  # pragma: no cover - json variant unavailable
+        _json_module = None
+
+    if _json_module is not None and hasattr(_json_module, "JsonFormatter"):
+        JsonFormatterBase = cast(type[logging.Formatter], _json_module.JsonFormatter)
+    else:
+        from pythonjsonlogger import jsonlogger as _jsonlogger_module
+
+        JsonFormatterBase = cast(
+            type[logging.Formatter],
+            _jsonlogger_module.JsonFormatter,  # type: ignore[attr-defined]
+        )
+
+JsonFormatter = JsonFormatterBase
 
 
 class _TimezoneFormatterMixin:
@@ -36,8 +51,12 @@ class _TimezoneFormatterMixin:
         return timestamp.isoformat()
 
 
-class _JsonTimezoneFormatter(_TimezoneFormatterMixin, JsonFormatter):
-    pass
+if TYPE_CHECKING:  # pragma: no cover - inform type checkers about hierarchy
+    class _JsonTimezoneFormatter(_TimezoneFormatterMixin, logging.Formatter):
+        ...
+else:
+    class _JsonTimezoneFormatter(_TimezoneFormatterMixin, JsonFormatterBase):
+        pass
 
 
 class _PlainTimezoneFormatter(_TimezoneFormatterMixin, logging.Formatter):

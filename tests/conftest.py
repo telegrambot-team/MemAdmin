@@ -7,18 +7,17 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-from testcontainers.postgres import PostgresContainer
-
 from app.db.session import (
     UnitOfWork,
     create_engine,
     create_session_factory,
 )
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from testcontainers.postgres import PostgresContainer
 
 
 @pytest.fixture(scope="session")
-def postgres_container() -> Generator[PostgresContainer, None, None]:
+def postgres_container() -> Generator[PostgresContainer]:
     container = PostgresContainer("postgres:16-alpine")
     container.start()
     try:
@@ -51,7 +50,7 @@ def migrated_database_url(postgres_container: PostgresContainer) -> str:
 
 
 @pytest.fixture(scope="session")
-def engine(migrated_database_url: str) -> Generator[AsyncEngine, None, None]:
+def engine(migrated_database_url: str) -> Generator[AsyncEngine]:
     engine_ = create_engine(migrated_database_url)
     try:
         yield engine_

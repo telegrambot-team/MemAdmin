@@ -61,10 +61,45 @@ class DatabaseSettings(BaseModel):
         return self.url
 
 
+class BotSettings(BaseModel):
+    # TODO: change to secretStr
+    token: str
+    superusers: list[int] = Field(default_factory=list)
+    max_media_bytes: int = Field(default=20 * 1024 * 1024)
+
+    @field_validator("token")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("value must not be empty")
+        return stripped
+
+    @field_validator("superusers", mode="before")
+    @classmethod
+    def _parse_superusers(cls, value: object) -> list[int]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            values = [item.strip() for item in value.split(",") if item.strip()]
+            return [int(item) for item in values]
+        if isinstance(value, list):
+            return [int(item) for item in value]
+        raise TypeError("superusers must be a list or a comma-separated string")
+
+    @field_validator("max_media_bytes")
+    @classmethod
+    def _validate_media_limit(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("max_media_bytes must be positive")
+        return value
+
+
 class Settings(BaseModel):
     app: AppSettings = Field(default_factory=AppSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     database: DatabaseSettings
+    bot: BotSettings
 
     @classmethod
     def load(cls, path: Path | str | None = None) -> Settings:

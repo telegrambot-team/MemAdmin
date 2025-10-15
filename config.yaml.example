@@ -12,3 +12,8 @@ logging:
 
 database:
   url: "postgresql+asyncpg://user:pass@localhost:5432/memadmin"
+
+bot:
+  token: "123456:TEST_BOT_TOKEN"
+  superusers: []
+  max_media_bytes: 20971520

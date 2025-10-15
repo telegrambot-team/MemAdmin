@@ -3,16 +3,14 @@ from __future__ import annotations
 import asyncio
 from logging.config import fileConfig
 
+import app.db.models  # noqa: F401 - ensure models are imported for metadata
 from alembic import context
+from app.core import config as app_config
+from app.core.config import ConfigError
+from app.db.base import Base
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-
-from app.db.base import Base
-import app.db.models  # noqa: F401 - ensure models are imported for metadata
-from app.core import config as app_config
-from app.core.config import ConfigError
-
 
 config = context.config
 

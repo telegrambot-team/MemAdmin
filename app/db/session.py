@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from types import TracebackType
 from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import (
@@ -43,7 +44,11 @@ def create_session_factory(
     return async_sessionmaker(engine, expire_on_commit=expire_on_commit)
 
 
-def build_session_factory(settings: DatabaseSettings, *, echo: bool = False) -> async_sessionmaker[AsyncSession]:
+def build_session_factory(
+    settings: DatabaseSettings,
+    *,
+    echo: bool = False,
+) -> async_sessionmaker[AsyncSession]:
     """Helper to build factory using application settings."""
     engine = create_engine(settings.async_url(), echo=echo)
     return create_session_factory(engine)
@@ -60,7 +65,12 @@ class UnitOfWork:
         await self._open()
         return self
 
-    async def __aexit__(self, exc_type, exc, tb) -> None:  # pragma: no cover - delegated
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:  # pragma: no cover - delegated
         await self._close(commit=exc is None)
 
     @property
@@ -76,37 +86,37 @@ class UnitOfWork:
         await self.session.rollback()
 
     @property
-    def users(self) -> "UserRepository":
+    def users(self) -> UserRepository:
         from app.db.repositories import UserRepository
 
         return UserRepository(self.session)
 
     @property
-    def channels(self) -> "ChannelRepository":
+    def channels(self) -> ChannelRepository:
         from app.db.repositories import ChannelRepository
 
         return ChannelRepository(self.session)
 
     @property
-    def channel_admins(self) -> "ChannelAdminRepository":
+    def channel_admins(self) -> ChannelAdminRepository:
         from app.db.repositories import ChannelAdminRepository
 
         return ChannelAdminRepository(self.session)
 
     @property
-    def deep_links(self) -> "DeepLinkRepository":
+    def deep_links(self) -> DeepLinkRepository:
         from app.db.repositories import DeepLinkRepository
 
         return DeepLinkRepository(self.session)
 
     @property
-    def submissions(self) -> "SubmissionRepository":
+    def submissions(self) -> SubmissionRepository:
         from app.db.repositories import SubmissionRepository
 
         return SubmissionRepository(self.session)
 
     @property
-    def audit_logs(self) -> "AuditLogRepository":
+    def audit_logs(self) -> AuditLogRepository:
         from app.db.repositories import AuditLogRepository
 
         return AuditLogRepository(self.session)

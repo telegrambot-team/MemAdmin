@@ -4,7 +4,6 @@ from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
-
 from app.db.models import (
     ChannelAdminRole,
     ChannelStatus,
@@ -18,6 +17,9 @@ from app.services import dto
 def _tg_id() -> int:
     return int(uuid4().int % 10_000_000_000_000)
 
+def _unique(prefix: str) -> str:
+    return f"{prefix}_{uuid4().hex[:8]}"
+
 
 @pytest.mark.asyncio
 async def test_user_repository_crud(uow_factory: Callable[[], UnitOfWork]) -> None:
@@ -25,7 +27,7 @@ async def test_user_repository_crud(uow_factory: Callable[[], UnitOfWork]) -> No
         created = await uow.users.create(
             dto.UserCreate(
                 tg_id=_tg_id(),
-                username="user_repo_test",
+                username=_unique("user_repo_test"),
                 first_name="User",
                 last_name="Tester",
             )
@@ -50,7 +52,7 @@ async def test_channel_repository_and_admins(uow_factory: Callable[[], UnitOfWor
         owner = await uow.users.create(
             dto.UserCreate(
                 tg_id=_tg_id(),
-                username="channel_owner",
+                username=_unique("channel_owner"),
                 first_name="Channel",
                 last_name="Owner",
             )
@@ -73,7 +75,11 @@ async def test_channel_repository_and_admins(uow_factory: Callable[[], UnitOfWor
         assert updated is not None and updated.status == ChannelStatus.inactive
 
         link = await uow.channel_admins.assign(
-            dto.ChannelAdminCreate(channel_id=channel.id, user_id=owner.id, role=ChannelAdminRole.owner)
+            dto.ChannelAdminCreate(
+                channel_id=channel.id,
+                user_id=owner.id,
+                role=ChannelAdminRole.owner,
+            )
         )
         admins = await uow.channel_admins.list_for_channel(channel.id)
         assert any(admin.id == link.id for admin in admins)
@@ -91,7 +97,7 @@ async def test_deep_link_repository(uow_factory: Callable[[], UnitOfWork]) -> No
         owner = await uow.users.create(
             dto.UserCreate(
                 tg_id=_tg_id(),
-                username="deep_link_owner",
+                username=_unique("deep_link_owner"),
                 first_name="Deep",
                 last_name="Owner",
             )
@@ -127,7 +133,7 @@ async def test_submission_repository(uow_factory: Callable[[], UnitOfWork]) -> N
         moderator = await uow.users.create(
             dto.UserCreate(
                 tg_id=_tg_id(),
-                username="moderator",
+                username=_unique("moderator"),
                 first_name="Mod",
                 last_name="Erator",
                 is_admin=True,
@@ -136,7 +142,7 @@ async def test_submission_repository(uow_factory: Callable[[], UnitOfWork]) -> N
         submitter = await uow.users.create(
             dto.UserCreate(
                 tg_id=_tg_id(),
-                username="submitter",
+                username=_unique("submitter"),
                 first_name="Sub",
                 last_name="Mitter",
             )
@@ -184,6 +190,7 @@ async def test_submission_repository(uow_factory: Callable[[], UnitOfWork]) -> N
 @pytest.mark.asyncio
 async def test_audit_log_repository(uow_factory: Callable[[], UnitOfWork]) -> None:
     async with uow_factory() as uow:
+        await uow.audit_logs.truncate()
         await uow.audit_logs.log(
             dto.AuditLogCreate(entity="user", action="register", payload={"id": 1})
         )

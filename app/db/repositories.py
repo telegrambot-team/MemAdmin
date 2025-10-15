@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Sequence
+from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -117,6 +117,18 @@ class ChannelAdminRepository:
         result = await self._session.execute(stmt)
         return [dto.ChannelAdminDTO.model_validate(row) for row in result.scalars()]
 
+    async def get_for_channel_and_user(
+        self,
+        channel_id: int,
+        user_id: int,
+    ) -> dto.ChannelAdminDTO | None:
+        stmt = select(models.ChannelAdmin).where(
+            models.ChannelAdmin.channel_id == channel_id, models.ChannelAdmin.user_id == user_id
+        )
+        result = await self._session.execute(stmt)
+        admin = result.scalar_one_or_none()
+        return dto.ChannelAdminDTO.model_validate(admin) if admin else None
+
     async def remove(self, channel_admin_id: int) -> bool:
         instance = await self._session.get(models.ChannelAdmin, channel_admin_id)
         if instance is None:
@@ -124,6 +136,19 @@ class ChannelAdminRepository:
         await self._session.delete(instance)
         await self._session.flush()
         return True
+
+    async def set_role(
+        self,
+        channel_admin_id: int,
+        role: models.ChannelAdminRole,
+    ) -> dto.ChannelAdminDTO | None:
+        instance = await self._session.get(models.ChannelAdmin, channel_admin_id)
+        if instance is None:
+            return None
+        instance.role = role
+        await self._session.flush()
+        await self._session.refresh(instance)
+        return dto.ChannelAdminDTO.model_validate(instance)
 
 
 class DeepLinkRepository:
@@ -192,7 +217,7 @@ class SubmissionRepository:
             return None
         instance.status = status
         instance.moderated_by = moderated_by
-        instance.moderated_at = datetime.now(timezone.utc)
+        instance.moderated_at = datetime.now(UTC)
         await self._session.flush()
         await self._session.refresh(instance)
         return dto.SubmissionDTO.model_validate(instance)

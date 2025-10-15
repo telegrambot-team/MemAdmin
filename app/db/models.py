@@ -46,7 +46,7 @@ class MediaType(StrEnum):
     audio = "audio"
     text = "text"
 
-
+# TODO: ensure that all timestamp rows use timezone-aware types
 class User(Base, TimestampMixin):
     __tablename__ = "users"
 
@@ -57,14 +57,14 @@ class User(Base, TimestampMixin):
     last_name: Mapped[str | None] = mapped_column(String(255))
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
-    owned_channels: Mapped[list["Channel"]] = relationship(back_populates="owner")
-    submissions: Mapped[list["Submission"]] = relationship(
+    owned_channels: Mapped[list[Channel]] = relationship(back_populates="owner")
+    submissions: Mapped[list[Submission]] = relationship(
         back_populates="submitted_by", foreign_keys="Submission.submitted_by_user_id"
     )
-    moderated_submissions: Mapped[list["Submission"]] = relationship(
+    moderated_submissions: Mapped[list[Submission]] = relationship(
         back_populates="moderated_by_user", foreign_keys="Submission.moderated_by"
     )
-    channel_admin_links: Mapped[list["ChannelAdmin"]] = relationship(
+    channel_admin_links: Mapped[list[ChannelAdmin]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
@@ -86,13 +86,13 @@ class Channel(Base, TimestampMixin):
     )
 
     owner: Mapped[User | None] = relationship(back_populates="owned_channels", passive_deletes=True)
-    admins: Mapped[list["ChannelAdmin"]] = relationship(
+    admins: Mapped[list[ChannelAdmin]] = relationship(
         back_populates="channel", cascade="all, delete-orphan"
     )
-    deep_links: Mapped[list["DeepLink"]] = relationship(
+    deep_links: Mapped[list[DeepLink]] = relationship(
         back_populates="channel", cascade="all, delete-orphan"
     )
-    submissions: Mapped[list["Submission"]] = relationship(
+    submissions: Mapped[list[Submission]] = relationship(
         back_populates="channel", cascade="all, delete-orphan"
     )
 
