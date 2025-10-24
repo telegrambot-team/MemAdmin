@@ -28,6 +28,7 @@ async def run() -> None:
     try:
         await dispatcher.start_polling(bot)
     finally:
+        await dispatcher.storage.close()
         await bot.session.close()
         logger.info("Bot stopped")
 

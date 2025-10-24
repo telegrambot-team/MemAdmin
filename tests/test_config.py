@@ -40,6 +40,12 @@ def test_load_settings_from_explicit_path(tmp_path: Path) -> None:
                 "database": {
                     "url": "postgresql+asyncpg://user:pass@localhost:5432/memadmin-test",
                 },
+                "redis": {
+                    "url": "redis://localhost:6379/0",
+                    "fsm_prefix": "test-fsm",
+                    "cache_prefix": "test-cache",
+                    "deeplink_prefix": "test-deeplink",
+                },
                 "bot": {
                     "token": "TEST_TOKEN",
                     "superusers": ["12345", "67890"],
@@ -58,6 +64,8 @@ def test_load_settings_from_explicit_path(tmp_path: Path) -> None:
     assert settings.logging.structured is True
     assert settings.database.url.endswith("/memadmin-test")
     assert settings.database.async_url().startswith("postgresql+asyncpg://")
+    assert settings.redis.fsm_prefix == "test-fsm"
+    assert settings.redis.deeplink_prefix == "test-deeplink"
     assert settings.bot.superusers == [12345, 67890]
     assert settings.bot.max_media_bytes == 1024
 
@@ -70,6 +78,7 @@ def test_get_settings_uses_env_variable(tmp_path: Path, monkeypatch: pytest.Monk
                 "app": {},
                 "logging": {},
                 "database": {"url": "postgresql+asyncpg://user:pass@localhost:5432/memadmin"},
+                "redis": {"url": "redis://localhost:6379/0"},
                 "bot": {"token": "TEST_TOKEN"},
             }
         ),
@@ -131,6 +140,7 @@ def test_database_settings_require_url(tmp_path: Path) -> None:
                 "app": {},
                 "logging": {},
                 "database": {"url": "  "},
+                "redis": {"url": "redis://localhost:6379/0"},
                 "bot": {"token": "TEST_TOKEN"},
             }
         ),

@@ -9,6 +9,7 @@ format:
 
 lint:
 	uv run ruff check app tests
+	uv run mypy app
 
 type-check:
 	uv run mypy app

@@ -8,7 +8,6 @@ from aiogram.types import TelegramObject
 
 from app.core.config import Settings
 
-
 # TODO: pass as dispatcher extra data, not using middleware
 
 class SettingsMiddleware(BaseMiddleware):

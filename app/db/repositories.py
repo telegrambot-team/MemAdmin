@@ -173,6 +173,27 @@ class DeepLinkRepository:
         result = await self._session.execute(stmt)
         return [dto.DeepLinkDTO.model_validate(row) for row in result.scalars()]
 
+    async def decrement_usage_limit(self, deep_link_id: int) -> dto.DeepLinkDTO | None:
+        stmt = (
+            select(models.DeepLink)
+            .where(models.DeepLink.id == deep_link_id)
+            .with_for_update()
+        )
+        result = await self._session.execute(stmt)
+        instance = result.scalar_one_or_none()
+        if instance is None:
+            return None
+        if instance.usage_limit is None:
+            return dto.DeepLinkDTO.model_validate(instance)
+        if instance.usage_limit <= 1:
+            await self._session.delete(instance)
+            await self._session.flush()
+            return None
+        instance.usage_limit -= 1
+        await self._session.flush()
+        await self._session.refresh(instance)
+        return dto.DeepLinkDTO.model_validate(instance)
+
     async def delete(self, deep_link_id: int) -> bool:
         instance = await self._session.get(models.DeepLink, deep_link_id)
         if instance is None:

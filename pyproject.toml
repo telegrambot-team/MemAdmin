@@ -11,7 +11,21 @@ dependencies = [
     "python-json-logger>=2.0.7",
     "sqlalchemy[asyncio]>=2.0.34",
     "asyncpg>=0.29.0",
+    "redis>=5.0.7",
 ]
+
+[project.scripts]
+start-bot = "app.bot.main:main"
+
+[tool.uv]
+package = true
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
 
 [dependency-groups]
 dev = [
@@ -25,6 +39,7 @@ dev = [
     "types-pyyaml>=6.0.12.20240917",
     "alembic>=1.14.0",
     "testcontainers[postgres]>=4.9.0",
+    "testcontainers[redis]>=4.9.0",
 ]
 
 [tool.black]

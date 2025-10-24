@@ -11,5 +11,5 @@ from .start import create_router as create_start_router
 
 def register_routers(dispatcher: Dispatcher, context: BotContext) -> None:
     dispatcher.include_router(create_lifecycle_router(context.settings))
-    dispatcher.include_router(create_registration_router())
-    dispatcher.include_router(create_start_router())
+    dispatcher.include_router(create_registration_router(context))
+    dispatcher.include_router(create_start_router(context))

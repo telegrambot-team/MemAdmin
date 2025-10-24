@@ -7,6 +7,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from app.bot.context import BotContext
 from app.core.config import Settings
 from app.db.models import ChannelAdminRole
 from app.db.session import UnitOfWork
@@ -19,8 +20,9 @@ from ..utils.users import ensure_user
 logger = logging.getLogger("memadmin.bot.registration")
 
 
-def create_router() -> Router:
+def create_router(context: BotContext) -> Router:
     router = Router(name="registration")
+    cache = context.require_deep_link_cache()
 
     @router.message(Command("register"))
     async def start_registration(
@@ -146,7 +148,7 @@ def create_router() -> Router:
                 extra={"channel_id": channel.id, "new_owner": user.id},
             )
 
-        link = await deeplink.issue_deep_link(uow, channel.id)
+        link = await deeplink.issue_deep_link(uow, channel.id, cache=cache)
         await uow.audit_logs.log(
             dto.AuditLogCreate(
                 entity="registration",

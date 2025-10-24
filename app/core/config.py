@@ -61,6 +61,21 @@ class DatabaseSettings(BaseModel):
         return self.url
 
 
+class RedisSettings(BaseModel):
+    url: str
+    fsm_prefix: str = Field(default="fsm")
+    cache_prefix: str = Field(default="memadmin")
+    deeplink_prefix: str = Field(default="deeplink")
+
+    @field_validator("url")
+    @classmethod
+    def _validate_url(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("redis url must not be empty")
+        return stripped
+
+
 class BotSettings(BaseModel):
     # TODO: change to secretStr
     token: str
@@ -99,6 +114,7 @@ class Settings(BaseModel):
     app: AppSettings = Field(default_factory=AppSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     database: DatabaseSettings
+    redis: RedisSettings
     bot: BotSettings
 
     @classmethod

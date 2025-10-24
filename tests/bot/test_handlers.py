@@ -19,6 +19,7 @@ from app.core.config import (
     BotSettings,
     DatabaseSettings,
     LoggingSettings,
+    RedisSettings,
     Settings,
 )
 from app.db.models import ChannelAdminRole, MediaType, SubmissionStatus
@@ -78,11 +79,12 @@ class DummySession(BaseSession):
 
 
 @pytest.fixture
-def bot_settings(migrated_database_url: str) -> Settings:
+def bot_settings(migrated_database_url: str, redis_url: str) -> Settings:
     return Settings(
         app=AppSettings(name="MemAdminTest", environment="testing"),
         logging=LoggingSettings(),
         database=DatabaseSettings(url=migrated_database_url),
+        redis=RedisSettings(url=redis_url),
         bot=BotSettings(
             token="12345:TESTTOKEN",
             superusers=[],
@@ -92,7 +94,7 @@ def bot_settings(migrated_database_url: str) -> Settings:
 
 
 @pytest.fixture
-def dispatcher(session_factory, bot_settings: Settings):
+def dispatcher(session_factory, bot_settings: Settings, redis_client):
     context = BotContext(settings=bot_settings, session_factory=session_factory)
     dp = create_dispatcher(context)
     return dp
@@ -456,7 +458,7 @@ async def test_submission_rejects_invalid_media(
                 "message_id": 200,
                 "date": _now_ts(),
                 "chat": {"id": user_tg_id, "type": "private", "first_name": "User"},
-                "from": _make_user(user_tg_id, username="user"),
+                "from": _make_user(user_tg_id, username=f"user_limit_{user_tg_id}"),
                 "text": f"/start {token}",
                 "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
             },
@@ -472,7 +474,7 @@ async def test_submission_rejects_invalid_media(
                 "message_id": 201,
                 "date": _now_ts(),
                 "chat": {"id": user_tg_id, "type": "private", "first_name": "User"},
-                "from": _make_user(user_tg_id, username="user"),
+                "from": _make_user(user_tg_id, username=f"user_limit_{user_tg_id}"),
                 "text": "just text",
             },
         },
@@ -488,7 +490,7 @@ async def test_submission_rejects_invalid_media(
                 "message_id": 202,
                 "date": _now_ts(),
                 "chat": {"id": user_tg_id, "type": "private", "first_name": "User"},
-                "from": _make_user(user_tg_id, username="user"),
+                "from": _make_user(user_tg_id, username=f"user_expire_{user_tg_id}"),
                 "document": {
                     "file_id": "doc_file_id",
                     "file_unique_id": "doc_unique",
@@ -508,3 +510,191 @@ async def test_submission_rejects_invalid_media(
         channel = await uow.channels.get_by_tg_id(channel_tg_id)
         submissions = await uow.submissions.list_for_channel(channel.id) if channel else []
         assert submissions == []
+
+
+@pytest.mark.asyncio
+async def test_deep_link_usage_limit_enforced(
+    dispatcher,
+    test_bot: Bot,
+    session_factory,
+    bot_settings: Settings,
+    redis_client,
+) -> None:
+    channel_tg_id = -100777888
+    token = "limited-token"
+    user_tg_id = 13579
+
+    async with UnitOfWork(session_factory) as uow:
+        channel = await uow.channels.create(
+            dto.ChannelCreate(
+                tg_channel_id=channel_tg_id,
+                title="Limited Channel",
+            )
+        )
+        await uow.deep_links.create(
+            dto.DeepLinkCreate(
+                channel_id=channel.id,
+                token=token,
+                usage_limit=1,
+            )
+        )
+
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 50,
+            "message": {
+                "message_id": 301,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "User"},
+                "from": _make_user(user_tg_id, username="user_limit"),
+                "text": f"/start {token}",
+                "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            },
+        },
+    )
+
+    key = StorageKey(bot_id=test_bot.id, chat_id=user_tg_id, user_id=user_tg_id)
+    state = await dispatcher.storage.get_state(key)
+    assert state == SubmissionStates.waiting_for_media.state
+
+    redis_key = (
+        f"{bot_settings.redis.cache_prefix}:{bot_settings.redis.deeplink_prefix}:{token}"
+    )
+    assert await redis_client.exists(redis_key) == 0
+
+    async with UnitOfWork(session_factory) as uow:
+        assert await uow.deep_links.get_by_token(token) is None
+
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 51,
+            "message": {
+                "message_id": 302,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "User"},
+                "from": _make_user(user_tg_id, username="user_limit"),
+                "text": f"/start {token}",
+                "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            },
+        },
+    )
+
+    final_state = await dispatcher.storage.get_state(key)
+    assert final_state is None
+
+    assert test_bot.session.requests[-1][0] == "sendMessage"
+    assert (
+        test_bot.session.requests[-1][1]["text"] == "Ссылка недействительна или устарела."
+    )
+
+
+@pytest.mark.asyncio
+async def test_deep_link_expiration_clears_cache_and_record(
+    dispatcher,
+    test_bot: Bot,
+    session_factory,
+    bot_settings: Settings,
+    redis_client,
+) -> None:
+    channel_tg_id = -100444555
+    token = "expired-token"
+    user_tg_id = 24680
+
+    async with UnitOfWork(session_factory) as uow:
+        channel = await uow.channels.create(
+            dto.ChannelCreate(
+                tg_channel_id=channel_tg_id,
+                title="Expired Channel",
+            )
+        )
+        await uow.deep_links.create(
+            dto.DeepLinkCreate(
+                channel_id=channel.id,
+                token=token,
+                expires_at=datetime.now(UTC) - timedelta(minutes=1),
+            )
+        )
+
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 60,
+            "message": {
+                "message_id": 401,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "User"},
+                "from": _make_user(user_tg_id, username="user_expire"),
+                "text": f"/start {token}",
+                "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            },
+        },
+    )
+
+    redis_key = (
+        f"{bot_settings.redis.cache_prefix}:{bot_settings.redis.deeplink_prefix}:{token}"
+    )
+    assert await redis_client.exists(redis_key) == 0
+
+    async with UnitOfWork(session_factory) as uow:
+        assert await uow.deep_links.get_by_token(token) is None
+
+    assert test_bot.session.requests[-1][1]["text"] == "Ссылка недействительна или устарела."
+
+
+@pytest.mark.asyncio
+async def test_fsm_state_restored_from_redis(
+    dispatcher,
+    test_bot: Bot,
+    session_factory,
+    bot_settings: Settings,
+) -> None:
+    channel_tg_id = -100111222
+    token = "persist-token"
+    user_tg_id = 884422
+
+    async with UnitOfWork(session_factory) as uow:
+        channel = await uow.channels.create(
+            dto.ChannelCreate(
+                tg_channel_id=channel_tg_id,
+                title="Persist Channel",
+            )
+        )
+        await uow.deep_links.create(
+            dto.DeepLinkCreate(
+                channel_id=channel.id,
+                token=token,
+            )
+        )
+
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 70,
+            "message": {
+                "message_id": 501,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "User"},
+                "from": _make_user(user_tg_id, username=f"user_persist_{user_tg_id}"),
+                "text": f"/start {token}",
+                "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            },
+        },
+    )
+
+    key = StorageKey(bot_id=test_bot.id, chat_id=user_tg_id, user_id=user_tg_id)
+    state = await dispatcher.storage.get_state(key)
+    assert state == SubmissionStates.waiting_for_media.state
+
+    new_context = BotContext(settings=bot_settings, session_factory=session_factory)
+    new_dispatcher = create_dispatcher(new_context)
+    try:
+        restored_state = await new_dispatcher.storage.get_state(key)
+        assert restored_state == SubmissionStates.waiting_for_media.state
+    finally:
+        await new_dispatcher.storage.close()

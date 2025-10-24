@@ -2,19 +2,20 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from aiogram import Router
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import ChatMemberUpdated, Message
 
+from app.bot.context import BotContext
 from app.core.config import Settings
 from app.db.models import MediaType
 from app.db.session import UnitOfWork
 from app.services import dto
 
 from ..states import SubmissionStates
+from ..utils import deeplink
 from ..utils.channels import ensure_channel_registered
 from ..utils.users import ensure_user
 
@@ -28,8 +29,9 @@ class MediaPayload:
     file_size: int
 
 
-def create_router() -> Router:
+def create_router(context: BotContext) -> Router:
     router = Router(name="start")
+    cache = context.require_deep_link_cache()
 
     @router.my_chat_member()
     async def handle_bot_membership(
@@ -92,8 +94,8 @@ def create_router() -> Router:
             )
             return
 
-        deep_link = await uow.deep_links.get_by_token(args)
-        if deep_link is None or _is_token_expired(deep_link):
+        entry = await deeplink.reserve_deep_link(uow, cache, args)
+        if entry is None:
             await state.clear()
             await message.answer("Ссылка недействительна или устарела.")
             logger.warning(
@@ -110,16 +112,25 @@ def create_router() -> Router:
             return
 
         await state.set_state(SubmissionStates.waiting_for_media)
-        await state.update_data(channel_id=deep_link.channel_id, token=deep_link.token)
+        await state.update_data(channel_id=entry.channel_id, token=args)
         logger.info(
             "Awaiting media from user",
-            extra={"user_id": user.id, "channel_id": deep_link.channel_id},
+            extra={
+                "user_id": user.id,
+                "channel_id": entry.channel_id,
+                "remaining_usages": entry.usage_limit,
+            },
         )
         await uow.audit_logs.log(
             dto.AuditLogCreate(
                 entity="submission",
                 action="awaiting_media",
-                payload={"user_id": user.id, "channel_id": deep_link.channel_id},
+                payload={
+                    "user_id": user.id,
+                    "channel_id": entry.channel_id,
+                    "deep_link_id": entry.id,
+                    "remaining_usages": entry.usage_limit,
+                },
             )
         )
         await message.answer(
@@ -140,7 +151,11 @@ def create_router() -> Router:
         if payload is None:
             logger.warning(
                 "Unsupported media type received",
-                extra={"user_id": message.from_user.id, "chat_id": message.chat.id, "message_id": message.message_id},
+                extra={
+                    "user_id": message.from_user.id,
+                    "chat_id": message.chat.id,
+                    "message_id": message.message_id,
+                },
             )
             await message.answer("Это не похоже на поддерживаемый тип медиа. Попробуйте ещё раз.")
             return
@@ -214,12 +229,6 @@ def _extract_command_argument(text: str | None) -> str | None:
     if len(parts) == 2:
         return parts[1].strip() or None
     return None
-
-
-def _is_token_expired(deep_link: dto.DeepLinkDTO) -> bool:
-    if deep_link.expires_at is None:
-        return False
-    return deep_link.expires_at <= datetime.now(UTC)
 
 
 def _extract_media_payload(message: Message) -> MediaPayload | None:

@@ -1,0 +1,25 @@
+app:
+  name: "MemAdmin"
+  environment: "docker"
+
+logging:
+  level: "INFO"
+  structured: true
+  use_utc: true
+  timezone: null
+  fmt: "%(asctime)s %(levelname)s %(name)s %(message)s"
+  datefmt: "%Y-%m-%dT%H:%M:%S%z"
+
+database:
+  url: "postgresql+asyncpg://memadmin:memadmin@db:5432/memadmin"
+
+redis:
+  url: "redis://redis:6379/0"
+  fsm_prefix: "memadmin-fsm"
+  cache_prefix: "memadmin"
+  deeplink_prefix: "deeplink"
+
+bot:
+  token: "CHANGE_ME_TELEGRAM_BOT_TOKEN"
+  superusers: []
+  max_media_bytes: 20971520
