@@ -4,12 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from app.db.models import (
-    ChannelAdminRole,
-    ChannelStatus,
-    MediaType,
-    SubmissionStatus,
-)
+from app.db.models import ChannelAdminRole, ChannelStatus, MediaType, SubmissionStatus
 
 
 class UserCreate(BaseModel):

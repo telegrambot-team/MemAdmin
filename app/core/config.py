@@ -99,7 +99,13 @@ class BotSettings(BaseModel):
             values = [item.strip() for item in value.split(",") if item.strip()]
             return [int(item) for item in values]
         if isinstance(value, list):
-            return [int(item) for item in value]
+            parsed: list[int] = []
+            for item in value:
+                if isinstance(item, int | str):
+                    parsed.append(int(item))
+                else:
+                    raise TypeError("superusers must contain int or str values")
+            return parsed
         raise TypeError("superusers must be a list or a comma-separated string")
 
     @field_validator("max_media_bytes")

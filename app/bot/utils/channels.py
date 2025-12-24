@@ -38,4 +38,3 @@ async def ensure_channel_registered(
             )
 
     return channel
-

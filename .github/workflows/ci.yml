@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        run: |
+          pip install uv
+          uv python install 3.14
+
+      - name: Install dependencies (3.14)
+        run: uv sync --dev --frozen --python 3.14
+
+      - name: Ruff format (check)
+        run: uv run ruff format --check .
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff import sort
+        run: uv run ruff check --select I .
+
+      - name: Ty type check
+        run: uvx ty check app
+
+      - name: Pytest
+        run: uv run pytest

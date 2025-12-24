@@ -174,11 +174,7 @@ class DeepLinkRepository:
         return [dto.DeepLinkDTO.model_validate(row) for row in result.scalars()]
 
     async def decrement_usage_limit(self, deep_link_id: int) -> dto.DeepLinkDTO | None:
-        stmt = (
-            select(models.DeepLink)
-            .where(models.DeepLink.id == deep_link_id)
-            .with_for_update()
-        )
+        stmt = select(models.DeepLink).where(models.DeepLink.id == deep_link_id).with_for_update()
         result = await self._session.execute(stmt)
         instance = result.scalar_one_or_none()
         if instance is None:

@@ -4,10 +4,10 @@ import logging
 from dataclasses import dataclass
 
 from aiogram import Bot, Router
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNotFound
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import ChatMemberUpdated, Message
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNotFound
 
 from app.bot.context import BotContext
 from app.core.config import Settings
@@ -15,12 +15,12 @@ from app.db.models import MediaType
 from app.db.session import UnitOfWork
 from app.services import dto
 
+from ..keyboards.moderation import build_moderation_keyboard
 from ..states import SubmissionStates
 from ..utils import deeplink
 from ..utils.channels import ensure_channel_registered
-from ..utils.users import ensure_user, format_user_display
 from ..utils.media import send_submission_media
-from ..keyboards.moderation import build_moderation_keyboard
+from ..utils.users import ensure_user, format_user_display
 
 logger = logging.getLogger("memadmin.bot.start")
 
@@ -203,11 +203,11 @@ def create_router(context: BotContext) -> Router:
             dto.AuditLogCreate(
                 entity="submission",
                 action="received",
-            payload={
-                "submission_id": submission.id,
-                "channel_id": channel_id,
-                "user_id": user.id,
-            },
+                payload={
+                    "submission_id": submission.id,
+                    "channel_id": channel_id,
+                    "user_id": user.id,
+                },
             )
         )
         await state.clear()

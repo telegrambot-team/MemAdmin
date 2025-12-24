@@ -19,9 +19,7 @@ def create_dispatcher(context: BotContext) -> Dispatcher:
 
     dispatcher = Dispatcher(storage=storage, events_isolation=storage.create_isolation())
 
-    dispatcher.update.outer_middleware(
-        UpdateDumpMiddleware(context.session_factory)
-    )
+    dispatcher.update.outer_middleware(UpdateDumpMiddleware(context.session_factory))
 
     settings_middleware = SettingsMiddleware(context.settings)
     uow_middleware = UnitOfWorkMiddleware(context.session_factory)

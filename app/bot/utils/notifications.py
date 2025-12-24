@@ -29,4 +29,3 @@ async def notify_superusers(
                 "Unexpected error while notifying superuser",
                 extra={"user_id": user_id, "message": message},
             )
-

@@ -1,7 +1,7 @@
 # Развёртывание и операционка
 
 ## Подзадачи
-- [ ] Собрать Docker-образ (multi-stage, `python:3.13-slim`).
+- [ ] Собрать Docker-образ (multi-stage, `python:3.14-slim`).
 - [ ] Настроить long polling.
 - [ ] Подключить мониторинг (Prometheus, uptime-checks) и алерты.
 

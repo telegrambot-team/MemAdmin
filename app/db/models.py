@@ -46,6 +46,7 @@ class MediaType(StrEnum):
     audio = "audio"
     text = "text"
 
+
 # TODO: ensure that all timestamp rows use timezone-aware types
 class User(Base, TimestampMixin):
     __tablename__ = "users"

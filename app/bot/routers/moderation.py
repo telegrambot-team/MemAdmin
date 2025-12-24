@@ -5,13 +5,10 @@ import logging
 from aiogram import Bot, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNotFound
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InaccessibleMessage, Message
 
 from app.bot.context import BotContext
-from app.bot.keyboards.moderation import (
-    ModerationAction,
-    ModerationCallbackData,
-)
+from app.bot.keyboards.moderation import ModerationAction, ModerationCallbackData
 from app.bot.states import ModerationStates
 from app.bot.utils import deeplink
 from app.bot.utils.deeplink import DeepLinkCache
@@ -112,7 +109,10 @@ def create_router(context: BotContext) -> Router:
             await message.answer("Состояние модерации устарело. Попробуйте снова.")
             logger.warning(
                 "Moderation state lost submission_id while waiting for reason",
-                extra={"chat_id": message.chat.id, "user_id": message.from_user.id if message.from_user else None},
+                extra={
+                    "chat_id": message.chat.id,
+                    "user_id": message.from_user.id if message.from_user else None,
+                },
             )
             return
 
@@ -245,7 +245,9 @@ async def _handle_approval(
                 "moderator_id": moderator.id,
             },
         )
-        await callback.answer("Не удалось опубликовать пост: нет доступа к каналу.", show_alert=True)
+        await callback.answer(
+            "Не удалось опубликовать пост: нет доступа к каналу.", show_alert=True
+        )
         return
     except TelegramBadRequest:
         logger.exception(
@@ -291,7 +293,9 @@ async def _handle_approval(
 
     if callback.message:
         await _safe_remove_markup(callback.message)
-        await callback.message.answer(f"Заявка #{submission.id} опубликована в канале «{channel.title}».")
+        await callback.message.answer(
+            f"Заявка #{submission.id} опубликована в канале «{channel.title}»."
+        )
     await callback.answer("Заявка опубликована.")
     logger.info(
         "Submission published",
@@ -339,7 +343,9 @@ async def _initiate_rejection(
     )
 
 
-async def _safe_remove_markup(message: Message) -> None:
+async def _safe_remove_markup(message: Message | InaccessibleMessage) -> None:
+    if not isinstance(message, Message):
+        return
     try:
         await message.edit_reply_markup(reply_markup=None)
     except TelegramBadRequest:

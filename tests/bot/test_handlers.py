@@ -11,6 +11,7 @@ from aiogram.client.session.base import BaseSession
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.methods import TelegramMethod
 from aiogram.types import Update, User
+
 from app.bot.application import create_dispatcher
 from app.bot.context import BotContext
 from app.bot.keyboards.moderation import ModerationAction, ModerationCallbackData
@@ -1039,9 +1040,7 @@ async def test_deep_link_usage_limit_enforced(
     state = await dispatcher.storage.get_state(key)
     assert state == SubmissionStates.waiting_for_media.state
 
-    redis_key = (
-        f"{bot_settings.redis.cache_prefix}:{bot_settings.redis.deeplink_prefix}:{token}"
-    )
+    redis_key = f"{bot_settings.redis.cache_prefix}:{bot_settings.redis.deeplink_prefix}:{token}"
     assert await redis_client.exists(redis_key) == 0
 
     async with UnitOfWork(session_factory) as uow:
@@ -1067,9 +1066,7 @@ async def test_deep_link_usage_limit_enforced(
     assert final_state is None
 
     assert test_bot.session.requests[-1][0] == "sendMessage"
-    assert (
-        test_bot.session.requests[-1][1]["text"] == "Ссылка недействительна или устарела."
-    )
+    assert test_bot.session.requests[-1][1]["text"] == "Ссылка недействительна или устарела."
 
 
 @pytest.mark.asyncio
@@ -1115,9 +1112,7 @@ async def test_deep_link_expiration_clears_cache_and_record(
         },
     )
 
-    redis_key = (
-        f"{bot_settings.redis.cache_prefix}:{bot_settings.redis.deeplink_prefix}:{token}"
-    )
+    redis_key = f"{bot_settings.redis.cache_prefix}:{bot_settings.redis.deeplink_prefix}:{token}"
     assert await redis_client.exists(redis_key) == 0
 
     async with UnitOfWork(session_factory) as uow:

@@ -4,18 +4,15 @@ from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
-from app.db.models import (
-    ChannelAdminRole,
-    ChannelStatus,
-    MediaType,
-    SubmissionStatus,
-)
+
+from app.db.models import ChannelAdminRole, ChannelStatus, MediaType, SubmissionStatus
 from app.db.session import UnitOfWork
 from app.services import dto
 
 
 def _tg_id() -> int:
     return int(uuid4().int % 10_000_000_000_000)
+
 
 def _unique(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex[:8]}"
