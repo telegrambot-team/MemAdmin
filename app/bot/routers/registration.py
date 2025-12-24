@@ -167,8 +167,7 @@ def create_router(context: BotContext) -> Router:
 
         deep_link_url = f"https://t.me/{bot_username}?start={link.token}"
         await message.answer(
-            "Канал зарегистрирован. Поделитесь ссылкой для получения заявок: "
-            f"{deep_link_url}"
+            f"Канал зарегистрирован. Поделитесь ссылкой для получения заявок: {deep_link_url}"
         )
         logger.info(
             "Channel registered",

@@ -6,13 +6,7 @@ from typing import Any
 
 from aiogram import BaseMiddleware
 from aiogram.dispatcher.event.bases import UNHANDLED
-from aiogram.types import (
-    CallbackQuery,
-    ChatMemberUpdated,
-    Message,
-    TelegramObject,
-    Update,
-)
+from aiogram.types import CallbackQuery, ChatMemberUpdated, Message, TelegramObject, Update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.session import UnitOfWork

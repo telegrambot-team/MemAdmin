@@ -8,15 +8,12 @@ import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
-from app.db.session import (
-    UnitOfWork,
-    create_engine,
-    create_session_factory,
-)
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
+
+from app.db.session import UnitOfWork, create_engine, create_session_factory
 
 
 @pytest.fixture(scope="session")

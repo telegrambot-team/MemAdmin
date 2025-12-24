@@ -11,3 +11,8 @@
 - Тестирование — `Task/07_testing.md`
 - Среда разработки — `Task/08_development_environment.md`
 - Развёртывание и операционка — `Task/09_deployment_and_operations.md`
+
+Задачи общего характера:
+- автодеплой
+- prometheus+grafana, добавить метрик и алертов, собрать дашборд
+- вынести очередь долгоживущих задач в отдельный сервис (postgres, nats?)

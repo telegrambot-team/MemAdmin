@@ -52,15 +52,18 @@ class _TimezoneFormatterMixin:
 
 
 if TYPE_CHECKING:  # pragma: no cover - inform type checkers about hierarchy
-    class _JsonTimezoneFormatter(_TimezoneFormatterMixin, logging.Formatter):
-        ...
+
+    class _JsonTimezoneFormatter(_TimezoneFormatterMixin, logging.Formatter): ...
+
 else:
+
     class _JsonTimezoneFormatter(_TimezoneFormatterMixin, JsonFormatterBase):
         pass
 
 
 class _PlainTimezoneFormatter(_TimezoneFormatterMixin, logging.Formatter):
     pass
+
 
 DEFAULT_LOG_FIELDS: Final[str] = "%(asctime)s %(levelname)s %(name)s %(message)s"
 

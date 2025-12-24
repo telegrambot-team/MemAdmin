@@ -64,9 +64,7 @@ class DeepLinkCache:
         return entry
 
     async def get(self, token: str) -> DeepLinkCacheEntry | None:
-        raw = await cast(
-            Awaitable[dict[bytes, bytes]], self._redis.hgetall(self._key(token))
-        )
+        raw = await cast(Awaitable[dict[bytes, bytes]], self._redis.hgetall(self._key(token)))
         if not raw:
             return None
         return _parse_cache_entry(raw)

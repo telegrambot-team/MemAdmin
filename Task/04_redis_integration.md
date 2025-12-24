@@ -6,7 +6,7 @@
 - [x] Добавить двухфазный докерфайл для запуска бота, пример:
 ```
 # syntax=docker/dockerfile:1.4
-FROM python:3.13-slim AS builder
+FROM python:3.14-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -27,7 +27,7 @@ COPY src ./src
 RUN make setup VENV="${VENV_PATH}" INSTALL_EXTRAS= INSTALL_EDITABLE=0
 
 
-FROM python:3.13-slim AS runtime
+FROM python:3.14-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

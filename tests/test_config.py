@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+
 from app.core.config import (
     CONFIG_ENV_VAR,
     ConfigError,
