@@ -31,3 +31,13 @@ async def ensure_user(uow: UnitOfWork, tg_user: TelegramUser, settings: BotSetti
 
     return await uow.users.create(create_payload)
 
+
+def format_user_display(user: dto.UserDTO) -> str:
+    """Return a readable reference to the user suitable for messages."""
+    if user.username:
+        return f"@{user.username}"
+    name_parts = [user.first_name]
+    if user.last_name:
+        name_parts.append(user.last_name)
+    name = " ".join(part for part in name_parts if part)
+    return f"{name or 'Пользователь'} (ID: {user.tg_id})"

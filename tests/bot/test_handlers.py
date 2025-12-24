@@ -13,6 +13,7 @@ from aiogram.methods import TelegramMethod
 from aiogram.types import Update, User
 from app.bot.application import create_dispatcher
 from app.bot.context import BotContext
+from app.bot.keyboards.moderation import ModerationAction, ModerationCallbackData
 from app.bot.states import SubmissionStates
 from app.core.config import (
     AppSettings,
@@ -193,6 +194,44 @@ def _make_my_chat_member_payload(
                 "user": bot_user,
             },
             "new_chat_member": _admin_capabilities(bot_user),
+        },
+    }
+
+
+def _make_moderation_callback_update(
+    update_id: int,
+    *,
+    bot: Bot,
+    moderator_id: int,
+    moderator_username: str = "moderator",
+    data: str,
+    caption: str | None,
+    reply_markup: dict[str, object],
+    media_file_id: str,
+) -> dict[str, object]:
+    return {
+        "update_id": update_id,
+        "callback_query": {
+            "id": f"cb_{update_id}",
+            "from": _make_user(moderator_id, username=moderator_username),
+            "message": {
+                "message_id": update_id + 1000,
+                "date": _now_ts(),
+                "chat": {"id": moderator_id, "type": "private"},
+                "from": _bot_identity(bot),
+                "photo": [
+                    {
+                        "file_id": media_file_id,
+                        "file_unique_id": f"unique_{media_file_id}",
+                        "width": 640,
+                        "height": 640,
+                    }
+                ],
+                "caption": caption,
+                "reply_markup": reply_markup,
+            },
+            "chat_instance": "test-instance",
+            "data": data,
         },
     }
 
@@ -426,6 +465,447 @@ async def test_submission_flow_success(
 
         logs = await uow.audit_logs.list(entity="submission")
         assert any(log.action == "received" for log in logs)
+
+
+@pytest.mark.asyncio
+async def test_submission_dispatched_to_moderators(
+    dispatcher,
+    test_bot: Bot,
+    session_factory,
+) -> None:
+    channel_tg_id = -100300400500
+    moderator_tg_id = 424242
+    user_tg_id = 989898
+    token = "moderation-token"
+
+    async with UnitOfWork(session_factory) as uow:
+        moderator = await uow.users.create(
+            dto.UserCreate(
+                tg_id=moderator_tg_id,
+                username="moderator_user",
+                first_name="Moderator",
+            )
+        )
+        channel = await uow.channels.create(
+            dto.ChannelCreate(
+                tg_channel_id=channel_tg_id,
+                title="Moderated Channel",
+            )
+        )
+        await uow.channel_admins.assign(
+            dto.ChannelAdminCreate(
+                channel_id=channel.id,
+                user_id=moderator.id,
+                role=ChannelAdminRole.moderator,
+            )
+        )
+        await uow.deep_links.create(
+            dto.DeepLinkCreate(
+                channel_id=channel.id,
+                token=token,
+            )
+        )
+
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 80,
+            "message": {
+                "message_id": 601,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "Sender"},
+                "from": _make_user(user_tg_id, username="sender_user"),
+                "text": f"/start {token}",
+                "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            },
+        },
+    )
+
+    photo_file_id = "moderation_photo_id"
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 81,
+            "message": {
+                "message_id": 602,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "Sender"},
+                "from": _make_user(user_tg_id, username="sender_user"),
+                "photo": [
+                    {
+                        "file_id": photo_file_id,
+                        "file_unique_id": "unique_photo_moderation",
+                        "width": 640,
+                        "height": 640,
+                        "file_size": 2048,
+                    }
+                ],
+                "caption": "Moderation caption",
+            },
+        },
+    )
+
+    async with UnitOfWork(session_factory) as uow:
+        channel = await uow.channels.get_by_tg_id(channel_tg_id)
+        assert channel is not None
+        submissions = await uow.submissions.list_for_channel(channel.id)
+        assert len(submissions) == 1
+        submission = submissions[0]
+        submission_id = submission.id
+        assert submission.status == SubmissionStatus.pending
+        logs = await uow.audit_logs.list(entity="submission")
+        assert any(log.action == "moderation_dispatched" for log in logs)
+
+    moderator_requests = [
+        (method, payload)
+        for method, payload in test_bot.session.requests
+        if payload.get("chat_id") == moderator_tg_id
+    ]
+    assert len(moderator_requests) == 1
+    method, payload = moderator_requests[0]
+    assert method == "sendPhoto"
+    assert payload["photo"] == photo_file_id
+    assert f"Заявка #{submission_id}" in payload["caption"]
+    keyboard = payload["reply_markup"]["inline_keyboard"]
+    assert keyboard[0][0]["text"] == "✅"
+    assert keyboard[0][1]["text"] == "❌"
+
+
+@pytest.mark.asyncio
+async def test_moderator_approves_submission_publishes(
+    dispatcher,
+    test_bot: Bot,
+    session_factory,
+) -> None:
+    channel_tg_id = -100600700800
+    moderator_tg_id = 484848
+    user_tg_id = 919191
+    token = "approve-token"
+
+    async with UnitOfWork(session_factory) as uow:
+        moderator = await uow.users.create(
+            dto.UserCreate(
+                tg_id=moderator_tg_id,
+                username="approver",
+                first_name="Approver",
+            )
+        )
+        channel = await uow.channels.create(
+            dto.ChannelCreate(
+                tg_channel_id=channel_tg_id,
+                title="Approval Channel",
+            )
+        )
+        await uow.channel_admins.assign(
+            dto.ChannelAdminCreate(
+                channel_id=channel.id,
+                user_id=moderator.id,
+                role=ChannelAdminRole.moderator,
+            )
+        )
+        await uow.deep_links.create(
+            dto.DeepLinkCreate(
+                channel_id=channel.id,
+                token=token,
+            )
+        )
+
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 90,
+            "message": {
+                "message_id": 701,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "Sender"},
+                "from": _make_user(user_tg_id, username="approver_sender"),
+                "text": f"/start {token}",
+                "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            },
+        },
+    )
+
+    photo_file_id = "approve_photo_id"
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 91,
+            "message": {
+                "message_id": 702,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "Sender"},
+                "from": _make_user(user_tg_id, username="approver_sender"),
+                "photo": [
+                    {
+                        "file_id": photo_file_id,
+                        "file_unique_id": "approve_unique_photo",
+                        "width": 640,
+                        "height": 640,
+                        "file_size": 3072,
+                    }
+                ],
+                "caption": "Approve this meme",
+            },
+        },
+    )
+
+    async with UnitOfWork(session_factory) as uow:
+        channel = await uow.channels.get_by_tg_id(channel_tg_id)
+        assert channel is not None
+        submissions = await uow.submissions.list_for_channel(channel.id)
+        assert submissions, "Expected stored submission"
+        submission = submissions[0]
+        submission_id = submission.id
+
+    approve_data = ModerationCallbackData(
+        submission_id=submission_id,
+        action=ModerationAction.approve.value,
+    ).pack()
+    reject_data = ModerationCallbackData(
+        submission_id=submission_id,
+        action=ModerationAction.reject.value,
+    ).pack()
+    reply_markup = {
+        "inline_keyboard": [
+            [
+                {"text": "✅", "callback_data": approve_data},
+                {"text": "❌", "callback_data": reject_data},
+            ]
+        ]
+    }
+
+    initial_requests = len(test_bot.session.requests)
+    await _process_update(
+        dispatcher,
+        test_bot,
+        _make_moderation_callback_update(
+            92,
+            bot=test_bot,
+            moderator_id=moderator_tg_id,
+            moderator_username="approver",
+            data=approve_data,
+            caption="Заявка одобрена?",
+            reply_markup=reply_markup,
+            media_file_id=photo_file_id,
+        ),
+    )
+
+    new_requests = test_bot.session.requests[initial_requests:]
+    channel_messages = [
+        payload
+        for method, payload in new_requests
+        if method == "sendPhoto" and payload.get("chat_id") == channel_tg_id
+    ]
+    assert len(channel_messages) == 1
+    channel_payload = channel_messages[0]
+    assert channel_payload["photo"] == photo_file_id
+    assert "Отправить свой мем: https://t.me" in channel_payload["caption"]
+    assert "Автор: @approver_sender" in channel_payload["caption"]
+
+    async with UnitOfWork(session_factory) as uow:
+        channel = await uow.channels.get_by_tg_id(channel_tg_id)
+        assert channel is not None
+        updated_submission = await uow.submissions.get(submission_id)
+        assert updated_submission is not None
+        assert updated_submission.status == SubmissionStatus.published
+        assert updated_submission.moderated_by is not None
+        assert updated_submission.moderated_at is not None
+        logs = await uow.audit_logs.list(entity="submission")
+        actions = {log.action for log in logs}
+        assert "published" in actions
+
+    approval_notifications = [
+        payload
+        for method, payload in new_requests
+        if method == "sendMessage" and payload.get("chat_id") == user_tg_id
+    ]
+    assert approval_notifications
+    assert "опубликована" in approval_notifications[-1]["text"]
+
+    # Repeated approval attempts should be ignored
+    await _process_update(
+        dispatcher,
+        test_bot,
+        _make_moderation_callback_update(
+            93,
+            bot=test_bot,
+            moderator_id=moderator_tg_id,
+            moderator_username="approver",
+            data=approve_data,
+            caption="Заявка одобрена?",
+            reply_markup=reply_markup,
+            media_file_id=photo_file_id,
+        ),
+    )
+    follow_up_channel_messages = [
+        payload
+        for method, payload in test_bot.session.requests
+        if method == "sendPhoto" and payload.get("chat_id") == channel_tg_id
+    ]
+    assert len(follow_up_channel_messages) == 1
+
+
+@pytest.mark.asyncio
+async def test_moderator_rejects_submission_with_reason(
+    dispatcher,
+    test_bot: Bot,
+    session_factory,
+) -> None:
+    channel_tg_id = -100909090
+    moderator_tg_id = 575757
+    user_tg_id = 101010
+    token = "reject-token"
+
+    async with UnitOfWork(session_factory) as uow:
+        moderator = await uow.users.create(
+            dto.UserCreate(
+                tg_id=moderator_tg_id,
+                username="rejector",
+                first_name="Rejector",
+            )
+        )
+        channel = await uow.channels.create(
+            dto.ChannelCreate(
+                tg_channel_id=channel_tg_id,
+                title="Rejection Channel",
+            )
+        )
+        await uow.channel_admins.assign(
+            dto.ChannelAdminCreate(
+                channel_id=channel.id,
+                user_id=moderator.id,
+                role=ChannelAdminRole.moderator,
+            )
+        )
+        await uow.deep_links.create(
+            dto.DeepLinkCreate(
+                channel_id=channel.id,
+                token=token,
+            )
+        )
+
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 100,
+            "message": {
+                "message_id": 801,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "Sender"},
+                "from": _make_user(user_tg_id, username="reject_sender"),
+                "text": f"/start {token}",
+                "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            },
+        },
+    )
+    media_file_id = "reject_photo_id"
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 101,
+            "message": {
+                "message_id": 802,
+                "date": _now_ts(),
+                "chat": {"id": user_tg_id, "type": "private", "first_name": "Sender"},
+                "from": _make_user(user_tg_id, username="reject_sender"),
+                "photo": [
+                    {
+                        "file_id": media_file_id,
+                        "file_unique_id": "reject_unique_photo",
+                        "width": 640,
+                        "height": 640,
+                        "file_size": 1024,
+                    }
+                ],
+                "caption": "Please reject",
+            },
+        },
+    )
+
+    async with UnitOfWork(session_factory) as uow:
+        channel = await uow.channels.get_by_tg_id(channel_tg_id)
+        assert channel is not None
+        submission = (await uow.submissions.list_for_channel(channel.id))[0]
+        submission_id = submission.id
+
+    reject_data = ModerationCallbackData(
+        submission_id=submission_id,
+        action=ModerationAction.reject.value,
+    ).pack()
+    approve_data = ModerationCallbackData(
+        submission_id=submission_id,
+        action=ModerationAction.approve.value,
+    ).pack()
+    reply_markup = {
+        "inline_keyboard": [
+            [
+                {"text": "✅", "callback_data": approve_data},
+                {"text": "❌", "callback_data": reject_data},
+            ]
+        ]
+    }
+
+    await _process_update(
+        dispatcher,
+        test_bot,
+        _make_moderation_callback_update(
+            102,
+            bot=test_bot,
+            moderator_id=moderator_tg_id,
+            moderator_username="rejector",
+            data=reject_data,
+            caption="Заявка требует решения",
+            reply_markup=reply_markup,
+            media_file_id=media_file_id,
+        ),
+    )
+
+    reason_text = "Не смешно"
+    await _process_update(
+        dispatcher,
+        test_bot,
+        {
+            "update_id": 103,
+            "message": {
+                "message_id": 803,
+                "date": _now_ts(),
+                "chat": {"id": moderator_tg_id, "type": "private", "first_name": "Moderator"},
+                "from": _make_user(moderator_tg_id, username="rejector"),
+                "text": reason_text,
+            },
+        },
+    )
+
+    async with UnitOfWork(session_factory) as uow:
+        updated_submission = await uow.submissions.get(submission_id)
+        assert updated_submission is not None
+        assert updated_submission.status == SubmissionStatus.rejected
+        assert updated_submission.moderated_by is not None
+        assert updated_submission.moderated_at is not None
+        logs = await uow.audit_logs.list(entity="submission")
+        assert any(log.action == "rejected" for log in logs)
+
+    moderator_messages = [
+        payload
+        for method, payload in test_bot.session.requests
+        if method == "sendMessage" and payload.get("chat_id") == moderator_tg_id
+    ]
+    assert moderator_messages, "Moderator should receive prompts and confirmations"
+
+    rejection_notifications = [
+        payload
+        for method, payload in test_bot.session.requests
+        if method == "sendMessage" and payload.get("chat_id") == user_tg_id
+    ]
+    assert rejection_notifications, "Submitter notification missing"
+    assert "отклонена" in rejection_notifications[-1]["text"]
+    assert "Причина: Не смешно" in rejection_notifications[-1]["text"]
 
 
 @pytest.mark.asyncio

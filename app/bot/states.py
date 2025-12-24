@@ -10,3 +10,6 @@ class RegistrationStates(StatesGroup):
 class SubmissionStates(StatesGroup):
     waiting_for_media = State()
 
+
+class ModerationStates(StatesGroup):
+    waiting_for_rejection_reason = State()

@@ -3,10 +3,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from aiogram import Router
+from aiogram import Bot, Router
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import ChatMemberUpdated, Message
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNotFound
 
 from app.bot.context import BotContext
 from app.core.config import Settings
@@ -17,7 +18,9 @@ from app.services import dto
 from ..states import SubmissionStates
 from ..utils import deeplink
 from ..utils.channels import ensure_channel_registered
-from ..utils.users import ensure_user
+from ..utils.users import ensure_user, format_user_display
+from ..utils.media import send_submission_media
+from ..keyboards.moderation import build_moderation_keyboard
 
 logger = logging.getLogger("memadmin.bot.start")
 
@@ -217,9 +220,143 @@ def create_router(context: BotContext) -> Router:
                 "user_id": user.id,
             },
         )
-        # TODO: payload should be forwarded to the channel admin for approval at this point
+        bot_instance = message.bot
+        if bot_instance is None:  # pragma: no cover - defensive branch
+            logger.error(
+                "Bot instance missing when dispatching submission to moderators",
+                extra={
+                    "submission_id": submission.id,
+                    "channel_id": channel_id,
+                    "user_id": user.id,
+                },
+            )
+        else:
+            await _dispatch_submission_to_moderators(
+                bot_instance,
+                uow,
+                submission,
+                submitter=user,
+            )
 
     return router
+
+
+async def _dispatch_submission_to_moderators(
+    bot: Bot,
+    uow: UnitOfWork,
+    submission: dto.SubmissionDTO,
+    *,
+    submitter: dto.UserDTO | None,
+) -> None:
+    channel = await uow.channels.get(submission.channel_id)
+    if channel is None:
+        logger.error(
+            "Channel missing for submission during moderation dispatch",
+            extra={"submission_id": submission.id, "channel_id": submission.channel_id},
+        )
+        return
+
+    admin_links = await uow.channel_admins.list_for_channel(channel.id)
+    if not admin_links:
+        logger.warning(
+            "No moderators registered for channel",
+            extra={"submission_id": submission.id, "channel_id": channel.id},
+        )
+        return
+
+    caption = _build_moderation_caption(channel, submission, submitter)
+    markup = build_moderation_keyboard(submission.id)
+    delivered = 0
+
+    for admin_link in admin_links:
+        admin_user = await uow.users.get(admin_link.user_id)
+        if admin_user is None:
+            continue
+        try:
+            await send_submission_media(
+                bot,
+                admin_user.tg_id,
+                media_type=submission.media_type,
+                file_id=submission.file_id,
+                caption=caption,
+                reply_markup=markup,
+            )
+            delivered += 1
+        except (TelegramForbiddenError, TelegramNotFound):
+            logger.warning(
+                "Moderator cannot be reached",
+                extra={
+                    "submission_id": submission.id,
+                    "moderator_user_id": admin_user.id,
+                    "tg_id": admin_user.tg_id,
+                },
+            )
+        except TelegramBadRequest:
+            logger.exception(
+                "Telegram rejected moderation message payload",
+                extra={
+                    "submission_id": submission.id,
+                    "moderator_user_id": admin_user.id,
+                    "tg_id": admin_user.tg_id,
+                },
+            )
+        except Exception:  # pragma: no cover - defensive
+            logger.exception(
+                "Unexpected error while notifying moderator",
+                extra={
+                    "submission_id": submission.id,
+                    "moderator_user_id": admin_user.id,
+                    "tg_id": admin_user.tg_id,
+                },
+            )
+
+    if delivered:
+        await uow.audit_logs.log(
+            dto.AuditLogCreate(
+                entity="submission",
+                action="moderation_dispatched",
+                payload={
+                    "submission_id": submission.id,
+                    "channel_id": channel.id,
+                    "notified": delivered,
+                },
+            )
+        )
+        logger.info(
+            "Submission dispatched for moderation",
+            extra={
+                "submission_id": submission.id,
+                "channel_id": channel.id,
+                "notified_moderators": delivered,
+            },
+        )
+    else:
+        logger.warning(
+            "Submission was not delivered to any moderator",
+            extra={
+                "submission_id": submission.id,
+                "channel_id": channel.id,
+                "moderators_registered": len(admin_links),
+            },
+        )
+
+
+def _build_moderation_caption(
+    channel: dto.ChannelDTO,
+    submission: dto.SubmissionDTO,
+    submitter: dto.UserDTO | None,
+) -> str:
+    parts: list[str] = [
+        f"Заявка #{submission.id} для канала «{channel.title}»",
+    ]
+    if submitter is not None:
+        parts.append(f"Отправил: {format_user_display(submitter)}")
+    if submission.caption:
+        parts.append("")
+        parts.append(submission.caption)
+    parts.append("")
+    parts.append("Выберите действие:")
+    return "\n".join(parts)
 
 
 def _extract_command_argument(text: str | None) -> str | None:
